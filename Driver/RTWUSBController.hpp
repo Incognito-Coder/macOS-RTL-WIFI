@@ -134,6 +134,10 @@ public:
                        UInt64 = 0, OSData * = nullptr) override;
     IOReturn message(UInt32, IOService *, void * = nullptr) override;
     IOReturn setPowerState(unsigned long, IOService *) override;
+#ifdef AIRPORT_WCL
+    IOReturn registerWithPolicyMaker(IOService *policyMaker) override;
+    void systemWillShutdown(IOOptionBits specifier) override;
+#endif
     IOReturn newUserClient(task_t, void *, UInt32, OSDictionary *, IOUserClient **) override;
     IOReturn controlRequest(uint32_t, const void *, size_t, void *, size_t *);
 #ifndef AIRPORT_WCL
@@ -176,7 +180,11 @@ private:
                          /* 1.0.5/1.0.6: captures the device provider for the
                           * software re-plug while the gate is held; the
                           * re-enumeration itself runs off-gate. */
-                         SoftwareReplug };
+                         SoftwareReplug
+#ifdef AIRPORT_WCL
+                         , SystemShutdown, SystemShutdownDrain
+#endif
+                       };
     struct Transfer {
         RTWUSBController *owner;
         IOBufferMemoryDescriptor *memory;
@@ -255,9 +263,11 @@ private:
     uint8_t power_state_ = 0;
     UInt32 currentStatus_ = 0;
     bool disassocIsVoluntary_ = false;
+    IOService *pmPolicyMaker_ = nullptr;
     char geo_location_cc_[3]{};
     bool initCCLogs();
     void releaseCCLogs();
+    void powerDownWCLHardware();
     static void airPortEventHandler(ieee80211com *, int, void *);
     static void wclScanDoneAction(OSObject *, IOTimerEventSource *);
     static IOReturn setLinkStateWCLGated(OSObject *, void *, void *, void *, void *);

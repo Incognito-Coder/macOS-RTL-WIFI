@@ -37,8 +37,8 @@ bool RTWUSBWrapper::start(IOService *provider) {
     }
     PMinit();
     powerManaged_ = true;
-    provider->joinPMtree(this);
     registerPowerDriver(this, gRTWWrapperPowerStates, 2);
+    provider->joinPMtree(this);
     registerService();
     return true;
 }

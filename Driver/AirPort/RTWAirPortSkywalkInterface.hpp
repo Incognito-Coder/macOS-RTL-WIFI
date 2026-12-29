@@ -18,7 +18,7 @@ public:
     void free() override;
 
     bool initWCL();
-    void stopWCL();
+    void stopWCL(bool forShutdown = false);
     void handleWCLEvent(int code, void *data);
     void handleWCLLink(bool up);
     void completeWCLScan();

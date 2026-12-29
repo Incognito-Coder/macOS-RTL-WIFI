@@ -465,4 +465,80 @@ IOReturn RTWUSBController::setHardwareAddress(const void *addr, UInt32 addrBytes
     return kIOReturnNotReady;
 }
 
+IOReturn RTWUSBController::registerWithPolicyMaker(IOService *policyMaker) {
+    static IOPMPowerState states[2] = {
+        {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+        {1, kIOPMDeviceUsable, kIOPMPowerOn, kIOPMPowerOn, 0, 0, 0, 0, 0, 0, 0, 0}
+    };
+    pmPolicyMaker_ = policyMaker;
+    return policyMaker ? policyMaker->registerPowerDriver(this, states, 2) : kIOReturnBadArgument;
+}
+
+void RTWUSBController::powerDownWCLHardware() {
+    if (!present_ || !usbOpened_ || usbError_ != kIOReturnSuccess || sleeping_)
+        return;
+    if (family_ == RTW_WIFI_RTL8188EU) {
+        (void)rtw88e_power_off(&core_);
+    } else {
+        write1(this, R92C_RF_CTRL, 0);
+        uint16_t control = read2(this, R92C_CR);
+        write2(this, R92C_CR, control & ~(R92C_CR_MACTXEN | R92C_CR_MACRXEN));
+    }
+}
+
+void RTWUSBController::systemWillShutdown(IOOptionBits specifier) {
+    if (specifier == kIOMessageSystemWillPowerOff ||
+        specifier == kIOMessageSystemWillRestart) {
+        if (reenumCall_)
+            thread_call_cancel(reenumCall_);
+        if (airPortIf_) {
+            airPortIf_->stopWCL(true);
+            airPortIf_->detach(this);
+        }
+        IOWorkLoop *lease = nullptr;
+        IOCommandGate *gate = copyGate(&lease);
+        if (gate) {
+            gate->runAction(gated, (void *)SystemShutdown);
+        } else {
+            closing_ = true;
+            running_ = false;
+        }
+        /* Run synchronous USB aborts and vendor power-off outside the
+         * IO80211WorkQueue gate to avoid deadlocking against IOUSBHost. */
+        if (rxPipe_)
+            rxPipe_->abort(IOUSBHostIOSource::kAbortSynchronous);
+        for (auto *p : txPipes_)
+            if (p) p->abort(IOUSBHostIOSource::kAbortSynchronous);
+        powerDownWCLHardware();
+        if (gate) {
+            gate->runAction(gated, (void *)SystemShutdownDrain);
+            gate->release();
+            lease->release();
+        } else {
+            sleeping_ = true;
+            present_ = false;
+        }
+        if (rxPipe_) {
+            rxPipe_->release();
+            rxPipe_ = nullptr;
+        }
+        for (auto *&p : txPipes_) {
+            if (p) {
+                p->release();
+                p = nullptr;
+            }
+        }
+        closeUSBProvider();
+        close8192DUProviders();
+        releaseCCLogs();
+        /* Do not forward to IO80211Controller::systemWillShutdown(): on macOS
+         * 26.7.5 Tahoe it hangs shutdown and restart even after the Skywalk
+         * interface is detached, USB pipes are drained/closed, and CCLogs are
+         * stopped. IOPMrootDomain notifies RTWUSBWrapper, the USB device, and
+         * all other IOPowerPlane members independently leaf-to-root. */
+        return;
+    }
+    super::systemWillShutdown(specifier);
+}
+
 #endif /* AIRPORT_WCL */

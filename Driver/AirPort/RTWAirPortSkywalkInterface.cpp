@@ -103,17 +103,19 @@ bool RTWAirPortSkywalkInterface::initWCL() {
 }
 
 IOReturn RTWAirPortSkywalkInterface::stopWCLGated(
-    OSObject *, void *arg0, void *, void *, void *) {
+    OSObject *, void *arg0, void *arg1, void *, void *) {
     auto *self = static_cast<RTWAirPortSkywalkInterface *>(arg0);
     self->portAuthorized_ = false;
-    self->updateWCLLinkQuality(true);
+    if (!arg1)
+        self->updateWCLLinkQuality(true);
     self->wclStopping_ = true;
     return kIOReturnSuccess;
 }
 
-void RTWAirPortSkywalkInterface::stopWCL() {
+void RTWAirPortSkywalkInterface::stopWCL(bool forShutdown) {
     if (RTWNet80211CommandGate)
-        RTWNet80211CommandGate->runAction(stopWCLGated, this);
+        RTWNet80211CommandGate->runAction(stopWCLGated, this,
+                                          reinterpret_cast<void *>(uintptr_t(forShutdown)));
     wclStopping_ = true;
     if (joinTimer_) {
         joinTimer_->cancelTimeout();
@@ -121,8 +123,10 @@ void RTWAirPortSkywalkInterface::stopWCL() {
             joinTimer_->getWorkLoop()->removeEventSource(joinTimer_);
         OSSafeReleaseNULL(joinTimer_);
     }
-    if (scanSource_)
+    if (scanSource_) {
         scanSource_->cancelTimeout();
+        scanSource_ = nullptr;
+    }
     scanPending_ = joinPending_ = joinDeferred_ = false;
     explicit_bzero(&deferredJoin_, sizeof(deferredJoin_));
     if (controller_) {
