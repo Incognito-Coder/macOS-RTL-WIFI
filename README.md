@@ -13,38 +13,51 @@ git clone https://github.com/chris1111/macOS-RTL-WIFI.git && cd $HOME/macOS-RTL-
 ```
 
 Independent macOS kernel-extension project for Realtek USB Wi-Fi adapters on
-Intel Macs (Hackintosh with OpenCore or Clover). Station mode, Open/WEP,
-WPA/WPA2-Personal, WPA2/WPA3 transition (optional PMF), and 802.1X PMKSA on
-2.4 GHz (and 5 GHz on dual-band adapters).
-
-> **Native macOS 26 (Tahoe) AirPort branch (`AIRPORT_WCL=1`):** The default
-> Xcode build and `Driver/Info.plist` now target native Apple AirPort
-> (WCL/Skywalk `IO80211Controller`) on macOS 26.x (Darwin 25.x) — **no root
-> patches, no `IO80211FamilyLegacy.kext`, no `IOSkywalkFamily`
-> downgrade/block, and no `RTLWiFiBar.app` needed.** Use the native macOS
-> Wi-Fi menu bar item directly. Hardware-verified on macOS 26.7.5 (`x86_64`)
-> with RTL8188EU (`0bda:8179`). Legacy `RtWlanU` / `RTWUserClient` /
-> `RtwWlanUCompat` classes are excluded when `AIRPORT_WCL=1` is enabled.
+Intel Macs (Hackintosh with OpenCore or Clover). Station mode, WPA2-Personal,
+2.4 GHz and, on dual-band adapters, 5 GHz. Developed and tested on macOS
+Monterey, macOS Ventura and macOS Tahoe. Working from macOS 11 to macOS 26
 
 > **This driver is in development.** Expect changes between releases; test
 > before relying on it for daily use, and report issues on the project page.
 > This is an independent project, not affiliated with or endorsed by Realtek.
 > It is provided as is, without warranty.
 
-## Quick start (native macOS 26 Tahoe AirPort)
+## Quick start
 
-1. Build `macOS-RTL-WIFI.kext` with Xcode 26 (see [Build from the command line](#build-from-the-command-line)).
-2. Inject `Build/Release/macOS-RTL-WIFI.kext` via OpenCore (`EFI/OC/Kexts/` + `Kernel > Add` in `config.plist`) or Clover (`EFI/CLOVER/kexts/Other/`), replacing any previous non-AirPort copy.
-   - Remove/disable `RTLWiFiBar.app` and `Wlan.Software.plist` if previously installed.
-   - Do **not** add `IO80211FamilyLegacy.kext` or block/downgrade `IOSkywalkFamily`.
-3. Restart, plug in the adapter, and connect using the native **macOS Wi-Fi menu** (Private Wi-Fi Address is supported; `ic_myaddr` stays synced with `en*`).
+1. Download `Release.zip` from the [releases page](https://github.com/chris1111/macOS-RTL-WIFI/releases) and run the installer package. Choose the OpenCore or Clover driver entry for your setup.
+2. Restart. The package installs the kext into your EFI folder, plus the menu bar app **RTLWiFiBar** and its launch agent.
+3. Plug in the adapter, click the RTLWiFiBar icon in the menu bar, choose your network and enter the router password. The network is remembered and rejoins automatically after a reboot (typically in 1-3 seconds).
 
-> **Note on packaging:** `Create_Build.tool` and the existing `PKG/` /
-> `Install_RealMac.command` scripts have not yet been updated for AirPort-only
-> installs and still bundle `RTLWiFiBar.app` and `Wlan.Software.plist`. For
-> native AirPort mode, build and inject `macOS-RTL-WIFI.kext` alone.
+### Real Mac (Intel, without OpenCore or Clover)
+> **Warning:** `Install_RealMac.command` is for **real Intel Macs only**, booted without OpenCore
+> or Clover. On a Mac booted with OpenCore or Clover, use `Wireless USB macOS-RTL-WIFI.pkg`: the
+> bootloader injects the kext, and a second copy in `/Library/Extensions` would conflict with it.
 
-**Good to know:** When built with `AIRPORT_WCL=1` (the current default), the driver attaches as a native `IO80211Controller` AirPort interface (`IONetworkRootType: airport`) rather than an Ethernet-style `RtWlanU` interface, so the adapter appears directly in the macOS Wi-Fi menu and System Settings > Wi-Fi. macOS identifies network interfaces by MAC address, so a replacement dongle may appear as a new service.
+- **Compiled the project:** run `./Create_Build.tool`, open `Build/Release` and double-click
+  `Install_RealMac.command` (copied there from `tools/`, next to the kext and the app).
+- **Not compiled:** download `Release.zip` from the
+  [releases page](https://github.com/chris1111/macOS-RTL-WIFI/releases), unzip it and
+  double-click `Install_RealMac.command` (the kext, the app and the script are side by side;
+  right-click > Open if macOS blocks it).
+
+What the script does:
+1. Asks for the administrator password (it relaunches itself with `sudo`).
+2. Checks for an Intel Mac and for `macOS-RTL-WIFI.kext` and `RTLWiFiBar.app` next to it.
+3. Looks for OpenCore or Clover (NVRAM, logout hook, firmware vendor, SMC emulator, kext
+   already injected from the EFI). If it finds one, it stops, changes nothing and points to the
+   PKG; otherwise it asks you to confirm it is a real Mac (y/N).
+4. Warns if SIP kext protection is on (the kext is not signed by Apple: from Recovery run
+   `csrutil enable --without kext` or `csrutil disable`).
+5. Installs the kext in `/Library/Extensions` (`chmod -R 755`, `chown -R root:wheel`).
+6. Installs RTLWiFiBar.app in `/Applications` and its launch agent `Wlan.Software.plist`.
+7. Runs `touch /Library/Extensions/` so macOS rebuilds the kext cache.
+
+Nothing changes before step 5. Then allow the extension in System Settings > Privacy &
+Security and restart. Uninstall: run `./Install_RealMac.command --uninstall` from the same
+folder in Terminal. It stops the app, removes the launch agent, the app and the kext, and
+rebuilds the kext cache.
+
+**Good to know:** the driver is not an Apple Wi-Fi provider. The adapter appears as an Ethernet-style interface ("802.11n NIC") in System Settings > Network, not in the macOS Wi-Fi menu. Use the RTLWiFiBar menu to pick the network. macOS identifies network interfaces by MAC address, so a replacement dongle shows up as a new service ("802.11n NIC 2").
 
 - **Kext + installer package.** `Create_Build.tool` builds the kext and, from
   the `PKG/` folder in this tree, the full `Wireless USB macOS-RTL-WIFI.pkg`
@@ -83,7 +96,7 @@ RTL8814BU stay out (fail-closed).
 
 | Family | USB IDs | Status |
 |---|---|---|
-| RTL8188EU / RTL8192EU | 28 | ✅ 8188EU tested on native macOS 26.7.5 AirPort (`0bda:8179`); 8192EU & 8188EU tested previously with legacy utility (TL-WN823N, TL-WN822N, TL-WN821N, generic `0bda:818b`, TL-WN725N, generic `0bda:0179`) |
+| RTL8188EU / RTL8192EU | 28 | ✅ 8192EU tested (TL-WN823N, TL-WN822N, TL-WN821N, generic 0bda:818b); ✅ 8188EU tested (TL-WN725N, generic 0bda:0179) |
 | RTL8192CU era (8188CU/CUS/CTV/RU/92C) | 88 | implemented, not tested |
 | RTL8812AU | 36 | implemented, not tested |
 | RTL8821AU | 35 | ✅ tested (Archer T2U Plus, 20 MHz) |
@@ -190,15 +203,8 @@ Per-dongle test details: [DONGLES.md](DONGLES.md).
 
 ## Known limitations
 
-- **Native macOS 26 AirPort (`AIRPORT_WCL=1`):**
-  - Targets macOS 26.x (Darwin 25.x) only; older macOS versions require the non-WCL build configuration.
-  - Only **RTL8188EU (`0bda:8179`)** has been tested on live hardware in WCL mode so far; other chip families compile in the same kext but need hardware validation.
-  - WPA3-only, mandatory PMF, AWDL/AirDrop, and MLO are not supported.
-  - Because `rtwn` has no off-channel background scan engine, scan requests while connected (`IEEE80211_S_RUN`) return cached BSS entries so the live link is not dropped.
-  - `Create_Build.tool` still packages `RTLWiFiBar.app` / `Wlan.Software.plist`.
-- **Legacy utility mode (`RtWlanU`):**
-  - No automatic rejoin after a Wi-Fi drop in the middle of a session (a reboot rejoins normally).
-  - A replacement dongle appears as a new network service ("NIC 2").
+- No automatic rejoin after a Wi-Fi drop in the middle of a session (a reboot rejoins normally).
+- A replacement dongle appears as a new network service ("NIC 2").
 
 Details and next steps: [KNOWN-ISSUES.md](KNOWN-ISSUES.md).
 
@@ -220,15 +226,7 @@ Open an issue or discussion with: the adapter model and USB ID (`ioreg -p IOUSB 
 
 ## Build from the command line
 
-To build **only the native macOS 26 AirPort kext** (recommended for this branch):
-
-```bash
-xcodebuild -project macOS-RTL-WIFI.xcodeproj -target macOS-RTL-WIFI -configuration Release SYMROOT="$PWD/Build/sym" OBJROOT="$PWD/Build/obj" build
-```
-
-Output: `Build/sym/Release/macOS-RTL-WIFI.kext`.
-
-The legacy packaging script still builds the kext plus `RTLWiFiBar.app` / `.pkg` (not yet updated for AirPort-only installs):
+One command, no arguments required:
 
        ./Create_Build.tool          # release build + installer package
        ./Create_Build.tool debug    # debug build + installer package
@@ -239,8 +237,8 @@ Products:
 - `Build/Release/macOS-RTL-WIFI.kext` — the driver.
 - `Build/Release/Wireless USB macOS-RTL-WIFI.pkg` — the installer package.
 - `Build/Release/RTLWiFiBar.app` — the menu bar app.
-- `Build/Release/Install_RealMac.command` — legacy installer for real Intel Macs without OpenCore or
-  Clover (copied from `tools/`, bundles `RTLWiFiBar.app`).
+- `Build/Release/Install_RealMac.command` — installer for real Intel Macs without OpenCore or
+  Clover (copied from `tools/`, see [Real Mac](#real-mac-intel-without-opencore-or-clover)).
   Before packaging, the tool copies the fresh kext into the
   `PKG/efifolderoc/` and `PKG/efifolderclover/` staging folders, so the EFI
   choices always carry the kext that was just built. When it finishes, it
@@ -269,11 +267,6 @@ the kext from the ESP (`EFI/OC/Kexts/` and `EFI/CLOVER/kexts/Other/`).
 Primary upstream reference for the RTL8188EU hardware programming:
 
 **https://github.com/lwfinger/rtl8188eu** (GPL-2.0)
-
-Native macOS 26 (Tahoe) AirPort/WCL headers (`Headers/Airport/`) and WCL
-adapter design (`Driver/AirPort/`):
-
-**https://github.com/laobamac/itlwm** (GPL-2.0)
 
 The full upstream list — Linux `rtw88` / `rtl8xxxu`, OpenBSD `rtwn` and
 `net80211`, the OpenIntelWireless `itlwm` net80211 macOS integration, FreeBSD

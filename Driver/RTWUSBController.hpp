@@ -59,13 +59,13 @@ class RTWUSBController : public IOEthernetController {
 #endif
     OSDeclareDefaultStructors(RTWUSBController)
 public:
-    bool init(OSDictionary *properties = nullptr) override;
     bool start(IOService *) override;
     void stop(IOService *) override;
     void free() override;
     IOWorkLoop *getWorkLoop() const override;
     IOReturn getHardwareAddress(IOEthernetAddress *) override;
 #ifdef AIRPORT_WCL
+    bool init(OSDictionary *properties = nullptr) override;
     IOReturn setHardwareAddress(const void *addr, UInt32 addrBytes) override;
     IOReturn enable(IO80211SkywalkInterface *);
     IOReturn disable(IO80211SkywalkInterface *);
